@@ -1,0 +1,46 @@
+name: Release 231 Calculator v1.0
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Test calculation engine
+        run: go test -v
+      - name: Build Windows x64 executable
+        shell: pwsh
+        run: |
+          $env:GOARCH = "amd64"
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags="-H windowsgui -s -w" -o "231-Calculator.exe" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item "231-Calculator.exe" package/
+          Copy-Item README.md package/
+          New-Item -ItemType Directory -Force -Path package/source | Out-Null
+          Copy-Item go.mod,calc.go,calc_test.go,main_windows.go package/source/
+          Compress-Archive -Path package/* -DestinationPath "231-Calculator-v1.0.zip" -Force
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.0 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create v1.0 --target "${{ github.sha }}" --title "231 계산기 V1.0" --notes "Made by Lee Sang IL. Windows x64 calculator with step-by-step calculation results. EXE and ZIP packages."
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload v1.0 "231-Calculator.exe" "231-Calculator-v1.0.zip" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
