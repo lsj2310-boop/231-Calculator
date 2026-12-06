@@ -9,11 +9,29 @@ import (
 )
 
 type node struct {
-	op, raw string
-	a, b    *node
-	args    []*node
-	value   float64
-	done    bool
+	op, raw    string
+	a, b       *node
+	args       []*node
+	value      float64
+	done       bool
+	start, end int
+}
+
+type CalcStep struct {
+	Index      int
+	Kind       string
+	TargetExpr string
+	BeforeExpr string
+	AfterExpr  string
+	Result     float64
+	Start, End int
+}
+
+type EvalDetail struct {
+	Normalized string
+	Source     string
+	Steps      []CalcStep
+	Result     float64
 }
 
 func num(v float64) string {
@@ -58,6 +76,10 @@ type parser struct {
 	count int
 }
 
+func normalizeInput(input string) string {
+	return strings.NewReplacer("×", "*", "÷", "/", "−", "-", "π", "pi", "√", "sqrt", "**", "^").Replace(strings.TrimSpace(input))
+}
+
 func (p *parser) ws() {
 	for p.i < len(p.s) && unicode.IsSpace(p.s[p.i]) {
 		p.i++
@@ -87,13 +109,15 @@ func (p *parser) expr(min int) *node {
 	}
 	var a *node
 	c := p.peek()
+	start := p.i
 	if c == '+' || c == '-' {
 		p.i++
 		op := "pos"
 		if c == '-' {
 			op = "neg"
 		}
-		a = &node{op: op, a: p.expr(30)}
+		child := p.expr(30)
+		a = &node{op: op, a: child, start: start, end: child.end}
 	} else {
 		a = p.atom()
 	}
@@ -104,7 +128,7 @@ func (p *parser) expr(min int) *node {
 				break
 			}
 			p.i++
-			a = &node{op: string(c), a: a}
+			a = &node{op: string(c), a: a, start: a.start, end: p.i}
 			continue
 		}
 		prec := 0
@@ -124,18 +148,20 @@ func (p *parser) expr(min int) *node {
 		if c == '^' {
 			next = prec
 		}
-		a = &node{op: string(c), a: a, b: p.expr(next)}
+		b := p.expr(next)
+		a = &node{op: string(c), a: a, b: b, start: a.start, end: b.end}
 	}
 	return a
 }
 func (p *parser) atom() *node {
 	c := p.peek()
+	start := p.i
 	if p.take('(') {
 		a := p.expr(0)
 		if !p.take(')') {
 			p.fail("닫는 괄호가 필요합니다")
 		}
-		return &node{op: "group", a: a}
+		return &node{op: "group", a: a, start: start, end: p.i}
 	}
 	if unicode.IsLetter(c) {
 		start := p.i
@@ -156,9 +182,9 @@ func (p *parser) atom() *node {
 					}
 				}
 			}
-			return &node{op: "fn", raw: raw, args: args}
+			return &node{op: "fn", raw: raw, args: args, start: start, end: p.i}
 		}
-		return &node{op: "const", raw: raw}
+		return &node{op: "const", raw: raw, start: start, end: start + len([]rune(raw))}
 	}
 	if unicode.IsDigit(c) || c == '.' {
 		start := p.i
@@ -179,38 +205,49 @@ func (p *parser) atom() *node {
 		if e != nil {
 			p.fail("잘못된 숫자")
 		}
-		return &node{op: "lit", raw: raw, value: v}
+		return &node{op: "lit", raw: raw, value: v, start: start, end: p.i}
 	}
 	p.fail("숫자, 함수 또는 괄호가 필요합니다")
 	return nil
 }
-func evaluate(input string, deg bool, ans float64) (result float64, steps []string, err error) {
+
+func evaluateDetailed(input string, deg bool, ans float64) (detail EvalDetail, err error) {
 	defer func() {
 		if x := recover(); x != nil {
 			err = fmt.Errorf("%v", x)
 		}
 	}()
-	input = strings.NewReplacer("×", "*", "÷", "/", "−", "-", "π", "pi", "√", "sqrt", "**", "^").Replace(strings.TrimSpace(input))
+	input = normalizeInput(input)
 	if len([]rune(input)) > 1600 {
-		return 0, nil, fmt.Errorf("수식이 너무 깁니다")
+		return EvalDetail{}, fmt.Errorf("수식이 너무 깁니다")
 	}
 	p := parser{s: []rune(input)}
 	root := p.expr(0)
 	if p.peek() != 0 {
 		p.fail("지원하지 않는 문자 또는 연산자")
 	}
-	steps = append(steps, "입력 : "+root.show()) // choose deepest prerequisite by mathematical priority, groups/functions first
+	detail.Normalized = root.show()
+	detail.Source = input
 	var walk func(*node) float64
 	step := func(n *node, v float64, before string, kind string) float64 {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			panic(fmt.Errorf("계산할 수 없는 값: %s", before))
 		}
+		beforeExpr := root.show()
 		n.value = v
 		n.done = true
-		steps = append(steps, fmt.Sprintf("%02d. %s : %s = %s\n    → %s", len(steps), kind, before, num(v), root.show()))
+		afterExpr := root.show()
+		detail.Steps = append(detail.Steps, CalcStep{
+			Index:      len(detail.Steps) + 1,
+			Kind:       kind,
+			TargetExpr: before,
+			BeforeExpr: beforeExpr,
+			AfterExpr:  afterExpr,
+			Result:     v,
+			Start:      n.start, End: n.end,
+		})
 		return v
 	}
-	// select ready operation with global priority; nested group/function ancestry gets precedence.
 	var candidates func(*node, int, *[]candidate)
 	candidates = func(n *node, bonus int, out *[]candidate) {
 		if n == nil || n.done || n.op == "lit" {
@@ -337,9 +374,21 @@ func evaluate(input string, deg bool, ans float64) (result float64, steps []stri
 		}
 		step(n, v, before, kind)
 	}
-	result = root.value
-	steps = append(steps, "", "최종 결과 = "+num(result))
-	return
+	detail.Result = root.value
+	return detail, nil
+}
+
+func evaluate(input string, deg bool, ans float64) (result float64, steps []string, err error) {
+	detail, err := evaluateDetailed(input, deg, ans)
+	if err != nil {
+		return 0, nil, err
+	}
+	steps = append(steps, "입력 : "+detail.Normalized)
+	for _, st := range detail.Steps {
+		steps = append(steps, fmt.Sprintf("%02d. %s : %s = %s\n    → %s", st.Index, st.Kind, st.TargetExpr, num(st.Result), st.AfterExpr))
+	}
+	steps = append(steps, "", "최종 결과 = "+num(detail.Result))
+	return detail.Result, steps, nil
 }
 
 type candidate struct {
@@ -414,4 +463,19 @@ func fn(name string, a []float64, deg bool) float64 {
 		return out(math.Atan2(x, a[1]))
 	}
 	panic(fmt.Errorf("지원하지 않는 함수: %s", name))
+}
+
+// sourceColors assigns each original rune to the earliest operation consuming it.
+// Nested steps retain their color; later steps highlight the remaining operands/operators.
+func sourceColors(d EvalDetail) []int {
+	r := []rune(d.Source)
+	colors := make([]int, len(r))
+	for _, st := range d.Steps {
+		for i := st.Start; i < st.End && i < len(r); i++ {
+			if i >= 0 && colors[i] == 0 && !unicode.IsSpace(r[i]) {
+				colors[i] = st.Index
+			}
+		}
+	}
+	return colors
 }
