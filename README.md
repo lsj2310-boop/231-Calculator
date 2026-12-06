@@ -1,26 +1,33 @@
-# 231 계산기 v1.0
+# 231 계산기 V1.2
 Made by Lee Sang IL
 
-Windows 10/11 64비트용 수식 계산기. 수식을 입력하고 Enter 키 또는 계산 버튼을 누르면 하단에 현재 수식의 연산별 중간 결과와 전체 수식의 변화가 표시됩니다. 새 수식을 계산하면 이전 계산 과정은 교체됩니다.
+Windows 10/11 64비트 (x64), 무설치 수식 계산기.
+
+## V1.2 변경 사항
+- V1.1 RTF 초기화 방식 제거, 문자별 직접 서식 지정
+- 원식과 단계별 풀이에 동일한 단계 색상 적용
+- 작은 글씨와 단계당 한 줄로 표시, 긴 수식은 스크롤 가능
+- RichEdit 사용 불가 시 일반 텍스트 표시로 대체
+- 계산기 아이콘 내장 (16/24/32/48/64/128/256 px)
 
 ## 사용 방법
+수식 입력 후 Enter 또는 계산 버튼.
+예: `12 + 3.4 * 5 / 6 + (7+8)` = 29.8333333333333
 - 결과 복사 / 과정 복사 / 초기화 / 종료
-- DEG 체크: 각도(도), 해제: 라디안(기본값)
-- Esc: 초기화, Ctrl+A: 전체 선택
-- 예: `12 + 3.4 * 5 / 6 + (7+8)` = 29.8333333333333
-- 예: `(1200-240)/1200*100` = 80
-
-지원 연산: + - * / ^ ** % ! ( )
-%는 앞 숫자를 100으로 나눕니다. 상수: Pi, e, Ans.
-함수: sin cos tan asin acos atan arcsin arccos arctan atan2 sqrt abs ln log log10 log2 exp floor ceil round pow mod min max.
-log는 상용로그, ln은 자연로그. 곱셈 기호 *를 명시하세요. 배정밀도 부동소수점, 표시값 최대 유효숫자 15자리.
+- DEG: 도 단위, 해제: 라디안. Ctrl+A 전체 선택, Esc 초기화.
+- 사칙연산, 괄호, 삼각함수, 로그, 제곱, 제곱근, 백분율, 팩토리얼, Pi, e, Ans.
 
 ## 빌드
-Go 1.23 이상, Windows x64:
-```powershell
+Go 1.23+, Python Pillow, clang 필요.
+```sh
+python -m pip install Pillow
+python make_icon.py
+clang --target=x86_64-w64-windows-gnu -x assembler -c icon_resource.s.txt -o icon_windows_amd64.syso
 go test -v
-go build -trimpath -ldflags="-H windowsgui -s -w" -o "231 계산기.exe" .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o 231-Calculator.exe .
 ```
-계산 엔진 테스트 및 Windows x64 교차 컴파일을 완료했습니다. Windows 실환경 GUI는 미검증입니다.
+Windows PowerShell에서는 환경 변수 설정에 `$env:GOOS="windows"` 등의 문법을 사용하세요.
+계산 및 색상 매핑 단위 테스트와 로컬 Windows x64 교차 빌드를 완료했습니다. Windows 실환경 GUI 실행은 미검증입니다.
 
+## 다운로드
 [Releases](https://github.com/lsj2310-boop/231-Calculator/releases)
