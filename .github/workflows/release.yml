@@ -1,4 +1,4 @@
-name: Release 231 Calculator v1.0
+name: Release 231 Calculator v1.2
 
 on:
   workflow_dispatch:
@@ -11,36 +11,36 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - name: Test calculation engine
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test calculation engine and color mapping
         run: go test -v
-      - name: Build Windows x64 executable
-        shell: pwsh
+      - name: Generate calculator icon and Windows resource
         run: |
-          $env:GOARCH = "amd64"
-          $env:CGO_ENABLED = "0"
-          go build -trimpath -ldflags="-H windowsgui -s -w" -o "231-Calculator.exe" .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force -Path package | Out-Null
-          Copy-Item "231-Calculator.exe" package/
-          Copy-Item README.md package/
-          New-Item -ItemType Directory -Force -Path package/source | Out-Null
-          Copy-Item go.mod,calc.go,calc_test.go,main_windows.go package/source/
-          Compress-Archive -Path package/* -DestinationPath "231-Calculator-v1.0.zip" -Force
-      - name: Publish release
-        shell: pwsh
+          python -m pip install Pillow
+          if ! command -v clang; then sudo apt-get update && sudo apt-get install -y clang; fi
+          python make_icon.py
+          clang --target=x86_64-w64-windows-gnu -x assembler -c icon_resource.s.txt -o icon_windows_amd64.syso
+      - name: Build Windows x64 executable and ZIP
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o 231-Calculator-v1.2.exe .
+          mkdir -p package/source
+          cp 231-Calculator-v1.2.exe README.md package/
+          cp go.mod calc.go calc_test.go main_windows.go make_icon.py calculator.ico icon_windows_amd64.syso icon_resource.s.txt README.md package/source/
+          (cd package && zip -r ../231-Calculator-v1.2.zip .)
+      - name: Publish v1.2 release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.0 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create v1.0 --target "${{ github.sha }}" --title "231 계산기 V1.0" --notes "Made by Lee Sang IL. Windows x64 calculator with step-by-step calculation results. EXE and ZIP packages."
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          gh release upload v1.0 "231-Calculator.exe" "231-Calculator-v1.0.zip" --clobber
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ! gh release view v1.2 >/dev/null 2>&1; then
+            gh release create v1.2 --target "${{ github.sha }}" --title "231 계산기 V1.2" --notes "Made by Lee Sang IL. Improved startup and direct character coloring, compact calculation steps, calculator icon, Windows x64 EXE and ZIP."
+          fi
+          gh release upload v1.2 231-Calculator-v1.2.exe 231-Calculator-v1.2.zip --clobber
