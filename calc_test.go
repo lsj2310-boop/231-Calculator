@@ -28,3 +28,35 @@ func TestCalc(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceColors(t *testing.T) {
+	d, e := evaluateDetailed("12 + 3.4 * 5 / 6 + (7+8)", false, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r := []rune(d.Source)
+	c := sourceColors(d)
+	if len(r) != len(c) {
+		t.Fatal(c)
+	}
+	for _, s := range d.Steps {
+		if s.Start < 0 || s.End > len(r) || s.Start >= s.End {
+			t.Fatalf("bad span %+v", s)
+		}
+	}
+	if c[strings.Index(d.Source, "7+8")] != 1 || c[strings.Index(d.Source, "3.4")] != 3 {
+		t.Fatalf("colors %v", c)
+	}
+	d, e = evaluateDetailed("2*3+2*3", false, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c = sourceColors(d)
+	if c[0] != 1 || c[4] != 2 || c[3] != 3 {
+		t.Fatalf("duplicate expression colors %v", c)
+	}
+	d, e = evaluateDetailed(" 2 × 3 + π ", false, 0)
+	if e != nil || d.Source != "2 * 3 + pi" {
+		t.Fatalf("normalization %+v %v", d, e)
+	}
+}
